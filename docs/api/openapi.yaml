@@ -1,0 +1,965 @@
+openapi: "3.1.0"
+info:
+  title: Porvel External Proxy API
+  version: "1.0.0"
+  description: >-
+    面向本机与可信局域网外部服务、爬虫、自动化脚本及 AI Agent 的独立代理发现与智能选路 API。
+    该服务监听在独立端口（默认 `0.0.0.0:8766`），与管理后台（`:8765`）物理隔离，
+    采用基于真实 TCP 源 IP/CIDR 白名单的免登录准入机制（忽略 `X-Forwarded-For`）。
+servers:
+  - url: http://127.0.0.1:8766
+    description: 本机回环调用环境（Loopback）
+  - url: http://{host}:{port}
+    description: 可信局域网调用环境（LAN）
+    variables:
+      host:
+        default: "192.168.1.100"
+        description: Porvel 宿主机的局域网 IP 地址
+      port:
+        default: "8766"
+        description: 外部 API 监听端口（PORVEL_EXT_BIND_ADDR）
+tags:
+  - name: System
+    description: 服务探活与离线 API 文档
+  - name: Proxies
+    description: 代理列表查询与单端口详情
+  - name: Proxy Pool
+    description: 智能选路、失效熔断冷却上报与恢复
+  - name: Metadata
+    description: 上游源摘要与代理池全球分布统计
+
+paths:
+  /healthz:
+    get:
+      tags: [System]
+      summary: 服务健康探活
+      description: 检查外部 API 端口存活状态及当前 `external_api_enabled` 开关状态。仅校验来源 IP 白名单。
+      operationId: ext_healthz
+      responses:
+        "200":
+          description: 服务存活
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtHealthzResp"
+              example:
+                status: ok
+                external_api_enabled: true
+        "403":
+          $ref: "#/components/responses/ForbiddenIpError"
+
+  /ext/v1/openapi.json:
+    get:
+      tags: [System]
+      summary: 获取运行期 OpenAPI 3.1 JSON 规范
+      operationId: serve_openapi_json
+      responses:
+        "200":
+          description: OpenAPI 3.1.0 JSON 文档
+          content:
+            application/json:
+              schema:
+                type: object
+        "403":
+          $ref: "#/components/responses/ForbiddenIpError"
+
+  /ext/v1/docs:
+    get:
+      tags: [System]
+      summary: 离线交互式 API 文档页面
+      description: 零外部 CDN 依赖的 HTML 交互式接口浏览器与在线调试工具。
+      operationId: serve_offline_docs
+      responses:
+        "200":
+          description: HTML 文档页面
+          content:
+            text/html:
+              schema:
+                type: string
+        "403":
+          $ref: "#/components/responses/ForbiddenIpError"
+
+  /ext/v1/proxies:
+    get:
+      tags: [Proxies]
+      summary: 查询可用本地/局域网代理列表
+      description: 查询所有启用、活跃、已分配端口且 Mihomo 正在监听中的 Mixed 代理端口，支持多维筛选、排序与分页。
+      operationId: list_proxies
+      parameters:
+        - name: airport
+          in: query
+          required: false
+          description: 上游源过滤，支持上游代号（如 `A01,A02`）、订阅 ID 或上游源名称（逗号分隔）
+          schema:
+            type: ["string", "null"]
+        - name: protocol
+          in: query
+          required: false
+          description: 协议过滤（如 `vless,hysteria2,vmess,anytls`，逗号分隔）
+          schema:
+            type: ["string", "null"]
+        - name: region
+          in: query
+          required: false
+          description: 地区过滤，支持两字母码或中文名（如 `HK,US` 或 `香港,美国`，逗号分隔）
+          schema:
+            type: ["string", "null"]
+        - name: keyword
+          in: query
+          required: false
+          description: 节点展示名称包含匹配（不区分大小写）
+          schema:
+            type: ["string", "null"]
+        - name: exclude_keyword
+          in: query
+          required: false
+          description: 排除名称包含指定词的节点（逗号分隔）
+          schema:
+            type: ["string", "null"]
+        - name: exclude_notice
+          in: query
+          required: false
+          description: 是否过滤上游公告/流量提示伪节点（默认 `true`）
+          schema:
+            type: boolean
+            default: true
+        - name: healthy_only
+          in: query
+          required: false
+          description: 仅返回最近一次健康检测为 `proxy_connectivity_ok` 的节点（默认 `false`）
+          schema:
+            type: boolean
+            default: false
+        - name: include_cooldown
+          in: query
+          required: false
+          description: 是否包含当前处于失效冷却中的端口（默认 `false`）
+          schema:
+            type: boolean
+            default: false
+        - name: max_latency_ms
+          in: query
+          required: false
+          description: 最大延迟上限（毫秒），设置后自动排除无延迟数据的节点
+          schema:
+            type: ["integer", "null"]
+            format: int64
+            minimum: 1
+        - name: exclude_ports
+          in: query
+          required: false
+          description: 逗号分隔的排除端口号列表（如 `20001,20005`）
+          schema:
+            type: ["string", "null"]
+        - name: host_mode
+          in: query
+          required: false
+          description: 代理连接主机解析模式
+          schema:
+            type: string
+            enum: [auto, lan, local]
+            default: auto
+        - name: sort
+          in: query
+          required: false
+          description: 排序方式
+          schema:
+            type: string
+            enum: [latency_asc, port_asc, port_desc, airport_asc]
+            default: latency_asc
+        - name: page
+          in: query
+          required: false
+          description: 页码（从 1 开始）
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          description: 每页条数（上限 300）
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 300
+            default: 50
+      responses:
+        "200":
+          description: 可用代理分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtEnvelopeProxyList"
+        "403":
+          $ref: "#/components/responses/ForbiddenAccessError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /ext/v1/proxies/pick:
+    get:
+      tags: [Proxy Pool]
+      summary: 按策略智能挑选代理（GET 快捷版）
+      description: 按筛选条件与指定选路策略（最低延迟、轮询、随机、会话粘性）一键挑选 1~20 个不重复且未冷却的可用代理。
+      operationId: pick_proxies_get
+      parameters:
+        - name: strategy
+          in: query
+          required: false
+          description: 挑选策略
+          schema:
+            type: string
+            enum: [lowest_latency, round_robin, random, sticky]
+            default: lowest_latency
+        - name: count
+          in: query
+          required: false
+          description: 返回唯一代理数量（1..=20）
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 1
+        - name: session_key
+          in: query
+          required: false
+          description: 当 `strategy=sticky` 时必填，用于 Rendezvous Hashing 稳定选路
+          schema:
+            type: ["string", "null"]
+        - name: airport
+          in: query
+          required: false
+          schema:
+            type: ["string", "null"]
+        - name: protocol
+          in: query
+          required: false
+          schema:
+            type: ["string", "null"]
+        - name: region
+          in: query
+          required: false
+          schema:
+            type: ["string", "null"]
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: ["string", "null"]
+        - name: exclude_keyword
+          in: query
+          required: false
+          schema:
+            type: ["string", "null"]
+        - name: exclude_notice
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+        - name: healthy_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+        - name: fallback_unchecked
+          in: query
+          required: false
+          description: 当 `healthy_only=true` 无命中时是否允许降级从未检测（非失败）节点挑选
+          schema:
+            type: boolean
+            default: true
+        - name: max_latency_ms
+          in: query
+          required: false
+          schema:
+            type: ["integer", "null"]
+            format: int64
+        - name: exclude_ports
+          in: query
+          required: false
+          schema:
+            type: ["string", "null"]
+        - name: host_mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [auto, lan, local]
+            default: auto
+      responses:
+        "200":
+          description: 挑选成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtEnvelopePick"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "403":
+          $ref: "#/components/responses/ForbiddenAccessError"
+        "503":
+          $ref: "#/components/responses/NoProxyAvailableError"
+
+    post:
+      tags: [Proxy Pool]
+      summary: 按策略智能挑选代理（POST 复杂条件版）
+      description: 支持以 JSON 数组形式传入上游源、协议、地区与大量排除端口号。
+      operationId: pick_proxies_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtPickBody"
+            example:
+              strategy: sticky
+              session_key: worker-session-01
+              regions: ["HK", "SG"]
+              protocols: ["vless", "hysteria2"]
+              exclude_ports: [20051]
+              count: 1
+      responses:
+        "200":
+          description: 挑选成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtEnvelopePick"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "403":
+          $ref: "#/components/responses/ForbiddenAccessError"
+        "503":
+          $ref: "#/components/responses/NoProxyAvailableError"
+
+  /ext/v1/proxies/{port}:
+    get:
+      tags: [Proxies]
+      summary: 查询单个代理端口详情与冷却状态
+      operationId: get_proxy_by_port
+      parameters:
+        - name: port
+          in: path
+          required: true
+          description: 本地 Mixed 代理端口号
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 65535
+        - name: host_mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [auto, lan, local]
+            default: auto
+      responses:
+        "200":
+          description: 端口详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtEnvelopeProxy"
+        "403":
+          $ref: "#/components/responses/ForbiddenAccessError"
+        "404":
+          $ref: "#/components/responses/PortNotFoundError"
+
+  /ext/v1/proxies/{port}/report-failure:
+    post:
+      tags: [Proxy Pool]
+      summary: 上报代理端口失效，触发指数退避冷却熔断
+      description: 内存态冷却熔断，不影响 Mihomo 运行配置与数据库端口映射。单源 IP 限流 120 次/分钟。
+      operationId: report_proxy_failure
+      parameters:
+        - name: port
+          in: path
+          required: true
+          description: 发生故障的代理端口号
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 65535
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtFailureReportReq"
+            example:
+              reason: connect_timeout
+              cooldown_seconds: 120
+              trigger_health_check: true
+      responses:
+        "200":
+          description: 冷却状态更新结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtEnvelopeFailureReport"
+        "403":
+          $ref: "#/components/responses/ForbiddenAccessError"
+        "404":
+          $ref: "#/components/responses/PortNotFoundError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+
+  /ext/v1/proxies/{port}/report-success:
+    post:
+      tags: [Proxy Pool]
+      summary: 上报代理端口调用成功，清除冷却状态
+      description: 归零连续失败计数并立即恢复端口至 `ready` 状态。单源 IP 限流 120 次/分钟。
+      operationId: report_proxy_success
+      parameters:
+        - name: port
+          in: path
+          required: true
+          description: 调用成功的代理端口号
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 65535
+      responses:
+        "200":
+          description: 恢复结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtEnvelopeSuccessReport"
+        "403":
+          $ref: "#/components/responses/ForbiddenAccessError"
+        "404":
+          $ref: "#/components/responses/PortNotFoundError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+
+  /ext/v1/airports:
+    get:
+      tags: [Metadata]
+      summary: 查询已启用上游源摘要与各上游源端口统计（不含订阅地址与静态账密）
+      operationId: list_airports
+      responses:
+        "200":
+          description: 上游源摘要列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtEnvelopeAirports"
+        "403":
+          $ref: "#/components/responses/ForbiddenAccessError"
+
+  /ext/v1/stats:
+    get:
+      tags: [Metadata]
+      summary: 查询代理池全局统计（协议与地区分布）
+      operationId: get_stats
+      responses:
+        "200":
+          description: 全局统计数据
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtEnvelopeStats"
+        "403":
+          $ref: "#/components/responses/ForbiddenAccessError"
+
+components:
+  responses:
+    BadRequestError:
+      description: 请求参数非法（`INVALID_STRATEGY` / `INVALID_PARAM`）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            data: null
+            meta:
+              request_id: req_0123456789abcdef0123456789abcdef
+            error:
+              code: INVALID_PARAM
+              message: strategy=sticky 时必须提供非空的 session_key
+              details: {}
+    ForbiddenIpError:
+      description: 来源 IP 不在白名单内
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            data: null
+            meta:
+              request_id: req_0123456789abcdef0123456789abcdef
+            error:
+              code: IP_NOT_ALLOWED
+              message: 来源 IP 不在外部 API 白名单内
+              details: {}
+    ForbiddenAccessError:
+      description: 来源 IP 不在白名单内或外部 API 开关已关闭
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    PortNotFoundError:
+      description: 端口不存在或未绑定活跃节点
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            data: null
+            meta:
+              request_id: req_0123456789abcdef0123456789abcdef
+            error:
+              code: PORT_NOT_FOUND
+              message: 端口不存在或未绑定活跃节点
+              details: {}
+    RateLimitedError:
+      description: 单源 IP 上报频率超限（120 次/分钟）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            data: null
+            meta:
+              request_id: req_0123456789abcdef0123456789abcdef
+            error:
+              code: RATE_LIMITED
+              message: 上报请求过于频繁，请稍后重试
+              details:
+                limit_per_minute: 120
+    NoProxyAvailableError:
+      description: 当前筛选条件下暂无可用代理节点
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            data: null
+            meta:
+              request_id: req_0123456789abcdef0123456789abcdef
+            error:
+              code: NO_PROXY_AVAILABLE
+              message: 当前筛选条件下暂无可用代理节点
+              details:
+                cooldown_count: 3
+                earliest_recovery_at: "2026-11-28T05:26:00Z"
+    InternalError:
+      description: 服务端或数据库内部错误
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    ResponseMeta:
+      type: object
+      required: [request_id]
+      properties:
+        request_id:
+          type: string
+          example: req_9a2f7f6c9a5e4b018c2e3f44b8910a12
+
+    ApiErrorBody:
+      type: object
+      required: [code, message, details]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+    ErrorEnvelope:
+      type: object
+      required: [data, meta, error]
+      properties:
+        data:
+          type: "null"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+        error:
+          $ref: "#/components/schemas/ApiErrorBody"
+
+    ExtHealthzResp:
+      type: object
+      required: [status, external_api_enabled]
+      properties:
+        status:
+          type: string
+          example: ok
+        external_api_enabled:
+          type: boolean
+          example: true
+
+    ExtProxyHealthDto:
+      type: object
+      required: [listener_status, proxy_status, latency_ms, egress_ip, checked_at]
+      properties:
+        listener_status:
+          type: ["string", "null"]
+          enum: [listener_up, listener_down, null]
+        proxy_status:
+          type: ["string", "null"]
+          enum: [proxy_connectivity_ok, proxy_partial, proxy_failed, skipped, null]
+        latency_ms:
+          type: ["integer", "null"]
+          format: int64
+          example: 63
+        egress_ip:
+          type: ["string", "null"]
+          example: "203.0.113.10"
+        checked_at:
+          type: ["string", "null"]
+          format: date-time
+
+    ExtProxyDto:
+      type: object
+      required:
+        - port
+        - host
+        - http_proxy
+        - socks5_proxy
+        - auth_required
+        - reachable_from_caller
+        - airport_id
+        - airport_code
+        - airport_name
+        - node_id
+        - node_name
+        - protocol
+        - region
+        - pool_status
+        - cooldown_until
+        - consecutive_failures
+        - health
+      properties:
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 20051
+        host:
+          type: string
+          example: "192.168.1.100"
+        http_proxy:
+          type: string
+          example: "http://192.168.1.100:20051"
+        socks5_proxy:
+          type: string
+          example: "socks5://192.168.1.100:20051"
+        auth_required:
+          type: boolean
+          example: false
+        reachable_from_caller:
+          type: boolean
+          example: true
+        airport_id:
+          type: string
+          format: uuid
+        airport_code:
+          type: string
+          example: A02
+        airport_name:
+          type: string
+          example: Provider-Beta
+        node_id:
+          type: string
+          format: uuid
+        node_name:
+          type: string
+          example: HK-Line-01
+        protocol:
+          type: string
+          example: vless
+        region:
+          type: ["string", "null"]
+          example: HK
+        pool_status:
+          type: string
+          enum: [ready, cooldown]
+        cooldown_until:
+          type: ["string", "null"]
+          format: date-time
+        consecutive_failures:
+          type: integer
+          minimum: 0
+        health:
+          $ref: "#/components/schemas/ExtProxyHealthDto"
+
+    ExtProxyListResponse:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtProxyDto"
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 300
+
+    ExtPickBody:
+      type: object
+      properties:
+        strategy:
+          type: string
+          enum: [lowest_latency, round_robin, random, sticky]
+          default: lowest_latency
+        count:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 1
+        session_key:
+          type: ["string", "null"]
+        airports:
+          type: array
+          items:
+            type: string
+        protocols:
+          type: array
+          items:
+            type: string
+        regions:
+          type: array
+          items:
+            type: string
+        keyword:
+          type: ["string", "null"]
+        exclude_keywords:
+          type: array
+          items:
+            type: string
+        exclude_notice:
+          type: boolean
+          default: true
+        healthy_only:
+          type: boolean
+          default: true
+        fallback_unchecked:
+          type: boolean
+          default: true
+        max_latency_ms:
+          type: ["integer", "null"]
+          format: int64
+        exclude_ports:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+            maximum: 65535
+        host_mode:
+          type: string
+          enum: [auto, lan, local]
+          default: auto
+
+    ExtPickResponse:
+      type: object
+      required: [strategy, matched_pool_size, selection_note, proxy, proxies]
+      properties:
+        strategy:
+          type: string
+          enum: [lowest_latency, round_robin, random, sticky]
+        matched_pool_size:
+          type: integer
+          minimum: 1
+        selection_note:
+          type: ["string", "null"]
+          example: null
+        proxy:
+          $ref: "#/components/schemas/ExtProxyDto"
+        proxies:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtProxyDto"
+
+    ExtFailureReportReq:
+      type: object
+      properties:
+        reason:
+          type: ["string", "null"]
+          maxLength: 128
+          example: connect_timeout
+        target:
+          type: ["string", "null"]
+        cooldown_seconds:
+          type: ["integer", "null"]
+          minimum: 10
+          maximum: 86400
+        trigger_health_check:
+          type: boolean
+          default: false
+
+    ExtFailureReportResp:
+      type: object
+      required: [port, pool_status, consecutive_failures, cooldown_seconds, cooldown_until, health_check_scheduled]
+      properties:
+        port:
+          type: integer
+        pool_status:
+          type: string
+          enum: [ready, cooldown]
+        consecutive_failures:
+          type: integer
+          minimum: 1
+        cooldown_seconds:
+          type: integer
+          minimum: 0
+        cooldown_until:
+          type: ["string", "null"]
+          format: date-time
+        health_check_scheduled:
+          type: boolean
+
+    ExtSuccessReportResp:
+      type: object
+      required: [port, pool_status, cleared_cooldown]
+      properties:
+        port:
+          type: integer
+        pool_status:
+          type: string
+          enum: [ready]
+        cleared_cooldown:
+          type: boolean
+
+    ExtAirportDto:
+      type: object
+      required: [id, short_code, name, total_ports, ready_ports, cooldown_ports, healthy_ports, last_success_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        short_code:
+          type: string
+          example: A01
+        name:
+          type: string
+          example: Provider-Alpha
+        total_ports:
+          type: integer
+        ready_ports:
+          type: integer
+        cooldown_ports:
+          type: integer
+        healthy_ports:
+          type: integer
+        last_success_at:
+          type: ["string", "null"]
+          format: date-time
+
+    ExtStatsDto:
+      type: object
+      required: [total_active_ports, ready_ports, cooldown_ports, healthy_ports, unchecked_ports, airports_count, protocols, regions]
+      properties:
+        total_active_ports:
+          type: integer
+        ready_ports:
+          type: integer
+        cooldown_ports:
+          type: integer
+        healthy_ports:
+          type: integer
+        unchecked_ports:
+          type: integer
+        airports_count:
+          type: integer
+        protocols:
+          type: object
+          additionalProperties:
+            type: integer
+        regions:
+          type: object
+          additionalProperties:
+            type: integer
+
+    ExtEnvelopeProxyList:
+      type: object
+      required: [data, meta, error]
+      properties:
+        data:
+          $ref: "#/components/schemas/ExtProxyListResponse"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+        error:
+          type: "null"
+
+    ExtEnvelopePick:
+      type: object
+      required: [data, meta, error]
+      properties:
+        data:
+          $ref: "#/components/schemas/ExtPickResponse"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+        error:
+          type: "null"
+
+    ExtEnvelopeProxy:
+      type: object
+      required: [data, meta, error]
+      properties:
+        data:
+          $ref: "#/components/schemas/ExtProxyDto"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+        error:
+          type: "null"
+
+    ExtEnvelopeFailureReport:
+      type: object
+      required: [data, meta, error]
+      properties:
+        data:
+          $ref: "#/components/schemas/ExtFailureReportResp"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+        error:
+          type: "null"
+
+    ExtEnvelopeSuccessReport:
+      type: object
+      required: [data, meta, error]
+      properties:
+        data:
+          $ref: "#/components/schemas/ExtSuccessReportResp"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+        error:
+          type: "null"
+
+    ExtEnvelopeAirports:
+      type: object
+      required: [data, meta, error]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtAirportDto"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+        error:
+          type: "null"
+
+    ExtEnvelopeStats:
+      type: object
+      required: [data, meta, error]
+      properties:
+        data:
+          $ref: "#/components/schemas/ExtStatsDto"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+        error:
+          type: "null"

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Porvel</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg-canvas: light-dark(#f4f4f1, #111214);
+        --bg-surface: light-dark(#ffffff, #16171b);
+        --border-subtle: light-dark(#e3e4df, #26282e);
+        --text-primary: light-dark(#181a1f, #f1f3f5);
+        --text-muted: light-dark(#5c6370, #98a0ad);
+        --accent: light-dark(#2e5fa8, #3a69be);
+        --accent-soft: light-dark(#dce6f5, #1d2b44);
+        --danger: light-dark(#b9382c, #f07167);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg-canvas);
+        color: var(--text-primary);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Inter",
+          "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+
+      .shell {
+        min-height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 360px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        padding: 28px 24px;
+        text-align: center;
+      }
+
+      .mark {
+        width: 52px;
+        height: 52px;
+        margin: 0 auto 16px;
+        border-radius: 13px;
+        background: var(--accent);
+        display: grid;
+        place-items: center;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      }
+
+      .title {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .subtitle {
+        margin: 6px 0 20px;
+        font-size: 13px;
+        color: var(--text-muted);
+      }
+
+      .track {
+        height: 3px;
+        width: 100%;
+        background: var(--accent-soft);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+
+      .bar {
+        height: 100%;
+        width: 42%;
+        background: var(--accent);
+        border-radius: 999px;
+        transform-origin: left center;
+        animation: slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+
+      .error-box {
+        display: none;
+        margin-top: 16px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+        background: color-mix(in srgb, var(--danger) 10%, transparent);
+        color: var(--danger);
+        font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+        font-size: 12px;
+        text-align: left;
+        word-break: break-word;
+        user-select: text;
+      }
+
+      @keyframes slide {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(260%);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .bar {
+          width: 100%;
+          animation: none;
+          opacity: 0.7;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <section class="card" aria-live="polite">
+        <div class="mark" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 64 64" fill="none">
+            <rect x="13" y="10" width="10" height="44" rx="3" fill="#ffffff" />
+            <rect x="18" y="10" width="19" height="10" fill="#ffffff" />
+            <rect x="18" y="29" width="19" height="10" fill="#ffffff" />
+            <path
+              d="M36 10C44.8366 10 52 16.4919 52 24.5C52 32.5081 44.8366 39 36 39V29C39.3137 29 42 26.9853 42 24.5C42 22.0147 39.3137 20 36 20V10Z"
+              fill="#ffffff"
+            />
+            <rect x="29" y="46.5" width="14" height="4.5" rx="2.25" fill="#e8f1fc" />
+            <circle cx="46.5" cy="48.75" r="5.5" fill="#e8f1fc" />
+          </svg>
+        </div>
+        <h1 class="title">Porvel</h1>
+        <p id="status" class="subtitle">Starting embedded control plane…</p>
+        <div id="track" class="track">
+          <div class="bar"></div>
+        </div>
+        <div id="error" class="error-box" role="alert"></div>
+      </section>
+    </main>
+    <script>
+      window.__PORVEL_BOOT_ERROR__ = function (message) {
+        const status = document.getElementById("status");
+        const track = document.getElementById("track");
+        const err = document.getElementById("error");
+        if (status) status.textContent = "Failed to start Porvel control plane";
+        if (track) track.style.display = "none";
+        if (err) {
+          err.style.display = "block";
+          err.textContent = String(message || "Unknown startup error");
+        }
+      };
+    </script>
+  </body>
+</html>

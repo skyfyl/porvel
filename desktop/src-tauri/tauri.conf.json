@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Porvel",
+  "version": "0.1.0",
+  "identifier": "dev.porvel.desktop",
+  "build": {
+    "beforeDevCommand": "node ./scripts/ensure-mihomo.mjs",
+    "beforeBuildCommand": "node ./scripts/ensure-mihomo.mjs",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Porvel",
+        "width": 1320,
+        "height": 860,
+        "minWidth": 980,
+        "minHeight": 640,
+        "center": true,
+        "resizable": true,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "DeveloperTool",
+    "shortDescription": "Self-Hosted Multi-Upstream Proxy Pool Gateway & Control Plane",
+    "longDescription": "Porvel is a self-hosted multi-upstream proxy pool gateway and control plane featuring per-endpoint Mixed HTTP/SOCKS5 ports, dynamic proxy groups, OpenAPI scheduling, and connection auditing.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/mihomo"
+    ],
+    "resources": {
+      "resources/THIRD_PARTY_LICENSES/MIHOMO-GPL-3.0.txt": "THIRD_PARTY_LICENSES/MIHOMO-GPL-3.0.txt"
+    },
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}

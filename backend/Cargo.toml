@@ -1,0 +1,51 @@
+[package]
+name = "sub-proxy-server"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "sub-proxy-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "porvel"
+path = "src/main.rs"
+
+[features]
+default = []
+embed-frontend = ["dep:rust-embed", "dep:mime_guess"]
+
+[dependencies]
+axum = { version = "0.7", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "socks"] }
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+rand = "0.8"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+url = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+anyhow = "1"
+subtle = "2"
+base64 = "0.22"
+regex = "1"
+utoipa = { version = "5", features = ["axum_extras", "chrono"] }
+if-addrs = "0.13"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+rust-embed = { version = "8", optional = true }
+mime_guess = { version = "2", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

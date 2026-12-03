@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-skin="nordic">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var s = localStorage.getItem('color-scheme');
+        if (s === 'light' || s === 'dark') {
+          document.querySelector('meta[name="color-scheme"]').content = s;
+        }
+        var skin = localStorage.getItem('theme-skin');
+        if (skin === 'nordic' || skin === 'vercel' || skin === 'emerald' || skin === 'indigo') {
+          document.documentElement.dataset.skin = skin;
+        }
+        var savedLang = localStorage.getItem('porvel_lang');
+        var resolvedLang =
+          savedLang === 'en' || savedLang === 'zh-CN'
+            ? savedLang
+            : (navigator.language || '').toLowerCase().startsWith('zh')
+            ? 'zh-CN'
+            : 'en';
+        document.documentElement.lang = resolvedLang;
+      } catch (e) {}
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <title>Porvel — Proxy Pool Control Plane</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

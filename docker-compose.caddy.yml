@@ -1,0 +1,55 @@
+services:
+  porvel:
+    image: ghcr.io/skyfyl/porvel:latest
+    # Uncomment to build locally:
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
+    container_name: porvel
+    restart: unless-stopped
+    environment:
+      PORVEL_DATA_DIR: /data
+      PORVEL_BIND_ADDR: "0.0.0.0:8765"
+      PORVEL_EXT_BIND_ADDR: "0.0.0.0:8766"
+      # Replace with your public domain or LAN IP for proxy connection snippets
+      PORVEL_PUBLIC_HOST: "${PORVEL_PUBLIC_HOST:-porvel.example.com}"
+      PORVEL_TRUST_PROXY: "true"
+      PORVEL_COOKIE_SECURE: "auto"
+      PORVEL_ALLOWED_ORIGINS: "https://${PORVEL_DOMAIN:-porvel.example.com}"
+    ports:
+      # Keep External API (8766) bound to loopback or trusted LAN only — never expose publicly!
+      - "127.0.0.1:8766:8766"
+      # Starter Mixed proxy port range (adjust or restrict to LAN interface as needed)
+      - "20000-20099:20000-20099"
+    volumes:
+      - ./data:/data
+    networks:
+      - porvel-net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: porvel-caddy
+    restart: unless-stopped
+    depends_on:
+      porvel:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PORVEL_DOMAIN: "${PORVEL_DOMAIN:-porvel.example.com}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - porvel-net
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  porvel-net:
+    driver: bridge

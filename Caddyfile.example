@@ -1,0 +1,23 @@
+# Copy this file to ./Caddyfile before running:
+#   PORVEL_DOMAIN=porvel.example.com docker compose -f docker-compose.caddy.yml up -d
+#
+# Caddy automatically provisions and renews Let's Encrypt TLS certificates for
+# {$PORVEL_DOMAIN} and forwards X-Forwarded-Proto: https so Porvel automatically
+# marks session and CSRF cookies as Secure (PORVEL_COOKIE_SECURE=auto).
+
+{$PORVEL_DOMAIN:porvel.example.com} {
+    encode zstd gzip
+
+    reverse_proxy porvel:8765 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}

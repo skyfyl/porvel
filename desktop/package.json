@@ -1,0 +1,16 @@
+{
+  "name": "porvel-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Porvel Desktop — Self-Hosted Multi-Upstream Proxy Pool Gateway (Tauri v2)",
+  "scripts": {
+    "prepare:mihomo": "node ./scripts/ensure-mihomo.mjs",
+    "icons": "python3 ./scripts/generate-icons.py",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

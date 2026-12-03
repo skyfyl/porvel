@@ -1,0 +1,46 @@
+services:
+  porvel:
+    image: ghcr.io/skyfyl/porvel:latest
+    # Uncomment to build locally from source instead of pulling the prebuilt image:
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
+    container_name: porvel
+    restart: unless-stopped
+
+    # --------------------------------------------------------------------------
+    # Networking Mode (Choose ONE based on your host OS)
+    # --------------------------------------------------------------------------
+    # Option A (macOS / Windows Docker Desktop & Linux Bridge — Default):
+    # Maps the Web UI (8765), External Proxy Pool API (8766), and a starter
+    # Mixed proxy port range (20000-20099). Avoid mapping 10,000+ ports in
+    # Bridge mode on Docker Desktop as docker-proxy consumes extra RAM per port.
+    ports:
+      - "8765:8765"           # Web UI & Admin API
+      - "8766:8766"           # External Proxy Pool API (/ext/v1)
+      - "20000-20099:20000-20099" # Starter Mixed (HTTP + SOCKS5) proxy ports
+
+    # Option B (Linux Production — Recommended for large 100+ endpoint pools):
+    # Comment out `ports:` above and uncomment `network_mode: host` below so
+    # Porvel can bind the entire 20000-30999 range with zero NAT/proxy overhead.
+    # network_mode: host
+
+    environment:
+      PORVEL_DATA_DIR: /data
+      PORVEL_BIND_ADDR: "0.0.0.0:8765"
+      PORVEL_EXT_BIND_ADDR: "0.0.0.0:8766"
+      # Set your host LAN IP or domain when running in Docker Bridge / Cloud NAT
+      # so copyable proxy URLs and External API responses return a reachable host:
+      # PORVEL_PUBLIC_HOST: "192.168.1.100"
+      #
+      # Optional: Skip the interactive 3-step Setup Wizard for headless / CI deploys:
+      # PORVEL_ADMIN_PASSWORD: "change-me-strong-password"
+      #
+      # Optional: Reverse proxy HTTPS settings:
+      # PORVEL_TRUST_PROXY: "true"
+      # PORVEL_COOKIE_SECURE: "auto"
+      # PORVEL_ALLOWED_ORIGINS: "https://porvel.example.com"
+
+    volumes:
+      # Single data volume: persists SQLite DB, secrets.json, Mihomo configs, and logs
+      - ./data:/data
